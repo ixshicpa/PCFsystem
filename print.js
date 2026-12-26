@@ -16,17 +16,18 @@ const PAGE=`#pv{position:fixed;inset:0;background:#777;overflow:auto;z-index:50;
 @media print{@page{size:A4;margin:10mm}body{background:#fff}body>*:not(#pv){display:none!important}#pv{position:static;background:none;padding:0;overflow:visible}#pv .tb{display:none}}`;
 const style=document.createElement("style");style.textContent=CSS+PAGE;document.head.appendChild(style);
 
+const logo=()=>String(S.settings.logo||"").startsWith("data:image/")?`<img src="${esc(S.settings.logo)}" alt="" style="max-height:9mm;max-width:30mm;vertical-align:middle;margin-right:2mm">`:"";
 export function sheet(r){
   const amt=r.cashReceived,rel=r.releasedAt?dayPH(r.releasedAt):today(),appr=r.auto?"Auto-approved (supervisor rule)":r.approvedByName||"";
   const sign=list=>`<div class="sg">${list.map(([n,c])=>`<div><div class="nm">${esc(n)}</div>${c}</div>`).join("")}</div>`;
   const row=(k,v)=>`<tr><td width="38%"><b>${k}</b></td><td>${esc(v)}</td></tr>`;
-  const v=lbl=>`<div class="vc"><div class="vh"><div>${S.settings.company?`<b>${esc(S.settings.company)}</b><br>`:""}<b>PETTY CASH VOUCHER</b></div><span>${lbl}</span></div><table>
+  const v=lbl=>`<div class="vc"><div class="vh"><div>${logo()}${S.settings.company?`<b>${esc(S.settings.company)}</b><br>`:""}<b>PETTY CASH VOUCHER</b></div><span>${lbl}</span></div><table>
   ${row("Voucher No.",r.voucherNo)}${row("Date",rel)}${row("Paid to",r.employee)}${row("Department",r.dept)}${row("Cash Request No.",r.no)}${row("Purpose",r.purpose)}${row("Remarks",[r.remarks,r.supNotes].filter(Boolean).join(" | "))}${row("Amount requested",peso(r.amount))}${row("Amount approved",peso(r.approvedAmount||r.amount))}${row("Amount released",peso(amt))}${row("Amount in words",words(amt))}${row("Liquidation due",r.dueDate)}</table>
   ${sign([[r.releasedByName||"","Prepared by (Accounting)"],[appr,"Approved by"],[r.employee,"Received by / Date"]])}</div>`;
   const it=r.items||[],has=!!r.items,tot=spentOf(r),df=r2(amt-tot);
   const rows=Array.from({length:Math.max(5,it.length)},(_,k)=>{const i=it[k];return i?`<tr class="r"><td>${k+1}</td><td>${esc(i.date)}</td><td>${esc(i.or||"None: "+i.noReason)}</td><td>${esc(i.sup)}</td><td>${esc(i.desc)}</td><td style="text-align:right">${peso(i.amt)}</td></tr>`:'<tr class="r"><td></td><td></td><td></td><td></td><td></td><td></td></tr>'}).join("");
   return`<div class="half"><div class="vs">${v("ACCOUNTING COPY")}${v("EMPLOYEE COPY")}</div></div>
-  <div class="half lq"><h3>${S.settings.company?esc(S.settings.company)+" – ":""}LIQUIDATION FORM</h3>
+  <div class="half lq"><h3>${logo()}${S.settings.company?esc(S.settings.company)+" – ":""}LIQUIDATION FORM</h3>
   <table><tr><td width="18%"><b>Liquidation of PCV No.</b></td><td width="32%"><b>${esc(r.voucherNo)}</b></td><td width="18%"><b>Cash released</b></td><td>${peso(amt)}</td></tr>
   <tr><td><b>Employee</b></td><td>${esc(r.employee)}</td><td><b>Due date</b></td><td>${esc(r.dueDate)}</td></tr><tr><td><b>Department</b></td><td>${esc(r.dept)}</td><td><b>Cash Request No.</b></td><td>${esc(r.no)}</td></tr>
   <tr><td><b>Purpose</b></td><td>${esc(r.purpose)}</td><td><b>Expense type</b></td><td>${esc(typeLabel(r))}</td></tr></table>

@@ -2,6 +2,7 @@
 import * as B from "./firebase.js";
 import {S,$,esc,r2,peso,today,addDays,when,dkey,usedKey,same,isAdmin,isAcc,isSup,types,typeLabel,spentOf,STATUS,STEPS,stepOf,overdue,waitingOn,task,TASK,fundCalc,toast,niceError,dialog,closeDialog,entry,move} from "./core.js";
 import {preview,words} from "./print.js";
+import {shrink,prepare,attachments,bindFiles} from "./files.js";
 
 const find=id=>S.reqs.find(r=>r.id===id);
 const fail=m=>{$("#e").textContent=m};
@@ -19,6 +20,7 @@ export async function submitRequest(f){
   const open=S.reqs.find(r=>(r.status==="released"||r.status==="liquidated")&&(same(r.employee)===same(n)||(r.createdBy===me.uid&&same(n)===same(me.name))));
   if(open)throw new Error(n+" still has cash that is not closed ("+open.voucherNo+"). Liquidate it before requesting again.");
   const now=Date.now(),id="r"+now+Math.random().toString(36).slice(2,6),ds=today().replace(/-/g,"");
+  const files=await prepare(f.files||[]);
   const cfg=S.aa[dkey(dept)]||{},lim=(cfg.rules||{})[f.type]||0,key=usedKey(dept);let auto=false;
   await B.tx(async t=>{
     const c=await t.get("settings/counters")||{},u=await t.get("autoused/"+key),used=(u&&u.total)||0;
@@ -26,20 +28,22 @@ export async function submitRequest(f){
     const seq=(c["cr"+ds]||0)+1,no="CR-"+ds+"-"+String(seq).padStart(3,"0");
     t.set("settings/counters",{["cr"+ds]:seq},true);
     if(auto)t.set("autoused/"+key,{total:r2(used+a),last:id});
-    t.set("requests/"+id,{no,employee:n,dept,purpose:p,type:f.type,typeOther:f.type==="Others"?f.other.trim():"",urgent:!!f.urgent,urgentReason:f.urgent?f.why.trim():"",amount:a,dateNeeded:f.date||today(),remarks:f.remarks.trim(),status:auto?"approved":"pending",auto,usedKey:auto?key:"",createdBy:me.uid,createdAt:now,
+    t.set("requests/"+id,{...(files.length?{files:files.map(x=>x.id)}:{}),no,employee:n,dept,purpose:p,type:f.type,typeOther:f.type==="Others"?f.other.trim():"",urgent:!!f.urgent,urgentReason:f.urgent?f.why.trim():"",amount:a,dateNeeded:f.date||today(),remarks:f.remarks.trim(),status:auto?"approved":"pending",auto,usedKey:auto?key:"",createdBy:me.uid,createdAt:now,
       approvedBy:auto?"auto":null,approvedByName:"",approvedAt:auto?now:null,approvedAmount:auto?a:null,supNotes:"",
       log:[entry(auto?"Submitted and auto-approved (supervisor rule)":"Submitted request",a,f.remarks.trim()||p)]});
   });
+  try{for(const x of files)await B.set("files/"+x.id,{reqId:id,uid:me.uid,name:x.name,data:x.data,at:Date.now()})}
+  catch(e){return"Your request was sent, but an attachment could not be uploaded."}
   return auto?"Approved automatically. It is now with Accounting.":isSup()||isAdmin()?"Submitted. Another supervisor or the admin must approve it.":"Sent to your supervisor for approval.";
 }
 
 export function act(a,id){const r=find(id);if(!r)return;({approve,reject,release,liquidate,verify,resubmit,view,print:preview}[a])(r)}
 
-const head=r=>`<div class="tw"><table><tr><td width="34%"><b>Employee</b></td><td>${esc(r.employee)} · ${esc(r.dept)}</td></tr><tr><td><b>Purpose</b></td><td>${esc(r.purpose)}</td></tr><tr><td><b>Expense type</b></td><td>${esc(typeLabel(r))}</td></tr><tr><td><b>Requested</b></td><td class="amt">${peso(r.amount)}</td></tr></table></div>`;
+const head=r=>`<div class="tw"><table><tr><td width="34%"><b>Employee</b></td><td>${esc(r.employee)} · ${esc(r.dept)}</td></tr><tr><td><b>Purpose</b></td><td>${esc(r.purpose)}</td></tr><tr><td><b>Expense type</b></td><td>${esc(typeLabel(r))}</td></tr><tr><td><b>Requested</b></td><td class="amt">${peso(r.amount)}</td></tr></table></div>${attachments(r)}`;
 
 function approve(r){
   dialog(`<h2>Approve ${esc(r.no)}</h2>${head(r)}<label>Approved amount (₱)</label><input id="aa" type="number" step="0.01" value="${r.amount}"><label>Remarks (shown on the voucher)</label><textarea id="sn" rows="2"></textarea>${buttons("Approve")}<button class="d" id="rej" style="margin-top:8px">Reject instead</button>`);
-  wire();$("#rej").onclick=()=>reject(r);
+  wire();bindFiles($("#dlg"));$("#rej").onclick=()=>reject(r);
   $("#ok").onclick=()=>{const v=r2($("#aa").value),sn=$("#sn").value.trim();if(!(v>0))return fail("Enter a valid amount.");
     run($("#ok"),()=>move(r.id,["pending"],{status:"approved",approvedBy:S.me.uid,approvedByName:S.me.name,approvedAt:Date.now(),approvedAmount:v,supNotes:sn},"Approved by Supervisor",sn),"Approved.")};
 }
@@ -61,7 +65,7 @@ function release(r){
   <div class="grid"><div><label>Amount to release (₱)</label><input id="am" type="number" step="0.01" max="${max}" value="${max}"></div><div><label>Liquidation due date</label><input id="dd" type="date" min="${today()}" value="${addDays(today(),+S.settings.days||5)}"></div></div>
   <p class="mu">The voucher number is assigned automatically.</p><label>Accounting remarks</label><textarea id="ar" rows="2"></textarea>${buttons("Confirm release")}
   <div class="row" style="margin-top:8px"><button id="ret">Return for clarification</button><button class="d" id="rej">Reject</button></div>`);
-  wire();$("#rej").onclick=()=>reject(r);
+  wire();bindFiles($("#dlg"));$("#rej").onclick=()=>reject(r);
   $("#ret").onclick=()=>{const v=$("#ar").value.trim();if(!v)return fail("Write what needs to be clarified in Accounting remarks.");run($("#ret"),()=>move(r.id,["approved"],{status:"returned",accRemarks:v},"Returned for clarification",v),"Returned to the requester.")};
   $("#ok").onclick=()=>{const am=r2($("#am").value),dd=$("#dd").value,rm=$("#ar").value.trim(),bal=fundCalc();
     if(!(am>0)||am>max)return fail("Enter an amount up to the approved "+peso(max)+".");
@@ -79,14 +83,6 @@ function release(r){
 function resubmit(r){
   dialog(`<h2>Reply to Accounting · ${esc(r.no)}</h2><div class="note">${esc(r.accRemarks)}</div><label>Your clarification</label><textarea id="rp" rows="3"></textarea>${buttons("Resubmit")}`);wire();
   $("#ok").onclick=()=>{const v=$("#rp").value.trim();if(!v)return fail("Write your clarification.");run($("#ok"),()=>move(r.id,["returned"],{status:"approved",reply:v},"Resubmitted with clarification",v),"Sent back to Accounting.")};
-}
-
-/* Shrinks a phone photo so it fits in one database document. */
-async function shrink(file){
-  const img=await createImageBitmap(file);let size=1400,q=.7,out;
-  do{const k=Math.min(1,size/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
-    c.getContext("2d").drawImage(img,0,0,c.width,c.height);out=c.toDataURL("image/jpeg",q);size*=.8;q-=.08}while(out.length>350000&&size>400);
-  return out;
 }
 
 function liquidate(r){
@@ -143,7 +139,7 @@ function verify(r){
   dialog(`<h2>Check &amp; settle ${esc(r.voucherNo)}</h2>${head(r)}${liqTable(r)}
   ${k==="none"?"":`<label>${k==="returned"?"Amount received back (₱)":"Amount given to the employee (₱)"}</label><input id="sa" type="number" step="0.01" value="${Math.abs(d).toFixed(2)}"><label class="chk"><input type="checkbox" id="sc"> ${k==="returned"?"I received this cash":"I gave this cash"}</label>`}
   ${buttons("Record & close")}<h3>Something wrong?</h3><textarea id="lrm" rows="2" placeholder="What must be fixed"></textarea><button class="d" id="rtn" style="margin-top:8px">Return for revision</button>`);
-  wire();bindPhotos($("#dlg"));
+  wire();bindPhotos($("#dlg"));bindFiles($("#dlg"));
   $("#rtn").onclick=()=>{const v=$("#lrm").value.trim();if(!v)return fail("Write what must be fixed.");run($("#rtn"),()=>move(r.id,["liquidated"],{status:"released",liqRemarks:v},"Liquidation returned for revision",v),"Returned to the employee.")};
   $("#ok").onclick=()=>{let sa=0;if(k!=="none"){sa=r2($("#sa").value);if(!$("#sc").checked||sa!==Math.abs(d))return fail("The amount must be "+peso(Math.abs(d))+" and you must confirm the cash. Return it for revision if the figures are wrong.")}
     run($("#ok"),()=>move(r.id,["liquidated"],{status:"closed",closedAt:Date.now(),settledAt:Date.now(),settleType:k,settleAmount:sa},"Verified and closed",k==="returned"?"Excess returned "+peso(sa):k==="additional"?"Additional cash given "+peso(sa):""),"Closed.")};
@@ -153,7 +149,7 @@ export const tracker=r=>`<ol class="steps">${STEPS.map((s,i)=>`<li class="${r.st
 export function card(r){
   const t=task(r),[label,c]=STATUS[r.status];
   return`<div class="card"><div class="row sp"><b>${esc(r.no)} · ${esc(r.employee)}</b><span class="row">${r.urgent&&["pending","approved","returned"].includes(r.status)?'<span class="badge e">Urgent</span>':""}<span class="badge ${overdue(r)?"e":c}">${overdue(r)?"Overdue":label}</span></span></div>
-  <div class="mu">${esc(r.dept)} · ${esc(typeLabel(r))}${r.voucherNo?" · "+esc(r.voucherNo)+" · due "+esc(r.dueDate):""}</div><p style="margin:8px 0">${esc(r.purpose)}</p>
+  <div class="mu">${esc(r.dept)} · ${esc(typeLabel(r))}${r.voucherNo?" · "+esc(r.voucherNo)+" · due "+esc(r.dueDate):""}</div><p style="margin:8px 0">${esc(r.purpose)}${r.files?.length?` <span class="mu">(${r.files.length} attachment${r.files.length>1?"s":""})</span>`:""}</p>
   <div class="row sp"><span class="amt">${peso(r.cashReceived||r.approvedAmount||r.amount)}</span><span class="mu">${waitingOn(r)?"Waiting on: "+esc(waitingOn(r)):""}</span></div>${tracker(r)}
   ${r.rejectReason?`<div class="err">Rejected: ${esc(r.rejectReason)}</div>`:""}${r.liqRemarks&&r.status==="released"?`<div class="err">Liquidation returned: ${esc(r.liqRemarks)}</div>`:""}
   <div class="row">${t?`<button class="p" data-a="${t}" data-i="${esc(r.id)}">${TASK[t]}</button>`:""}<button data-a="view" data-i="${esc(r.id)}">Details</button>${r.voucherNo?`<button data-a="print" data-i="${esc(r.id)}">Print voucher &amp; form</button>`:""}</div></div>`;
@@ -166,7 +162,7 @@ function view(r){
   ${classify?`<label>Final expense type (used in reports)</label><div class="row"><select id="ft" style="flex:1"><option value="">— Not yet classified —</option>${types().map(x=>`<option ${x===r.finalType?"selected":""}>${esc(x)}</option>`).join("")}</select><button id="sft">Save</button></div>`:""}
   <details style="margin-top:8px"><summary class="mu">History</summary>${r.log.map(l=>`<div class="mu">${when(l[0])} – ${esc(l[1])} (${esc(l[2])})${l[4]?": "+esc(l[4]):""}</div>`).join("")}</details>
   <div class="row" style="margin-top:12px">${t?`<button class="p" id="ok">${TASK[t]}</button>`:""}${r.status==="released"&&isAcc()&&t!=="liquidate"?'<button id="rec">Record liquidation</button>':""}${r.voucherNo?'<button id="pr">Print voucher &amp; form</button>':""}<button id="x">Close</button></div><div class="err" id="e"></div>`);
-  wire();bindPhotos($("#dlg"));
+  wire();bindPhotos($("#dlg"));bindFiles($("#dlg"));
   if($("#ok"))$("#ok").onclick=()=>act(t,r.id);
   if($("#rec"))$("#rec").onclick=()=>liquidate(r);
   if($("#pr"))$("#pr").onclick=()=>{closeDialog();preview(r)};

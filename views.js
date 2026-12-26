@@ -2,6 +2,8 @@
 import * as B from "./firebase.js";
 import {S,$,esc,r2,peso,today,when,month,dkey,same,isAdmin,isAcc,isSup,types,depts,typeLabel,released,isApproved,spentOf,STATUS,overdue,tasks,fundCalc,toast,niceError} from "./core.js";
 import {submitRequest,card,act} from "./flow.js";
+import {dashboard} from "./dashboard.js";
+import {shrink} from "./files.js";
 
 const ROLES={requester:"Requester",supervisor:"Supervisor",accounting:"Accounting"};
 const sum=(list,f)=>r2(list.reduce((s,x)=>s+f(x),0));
@@ -28,6 +30,7 @@ function newRequest(){
   <div><label>Expense type</label><select id="et"><option value="">Choose expense type</option>${opts([...types(),"Others"],type)}</select></div>
   <div ${type==="Others"?"":"hidden"}><label>Specify expense</label><input id="eo" value="${esc(d("eo"))}"></div></div>
   <label>Purpose / description</label><input id="p" value="${esc(d("p"))}">
+  <label>Attach quotation or photo (optional, up to 3)</label><input type="file" id="att" accept="image/*,application/pdf" multiple><div class="mu">${S.files.map(f=>esc(f.name)).join(", ")}</div>
   <label class="chk"><input type="checkbox" id="ur" ${d("ur")?"checked":""}> Urgent (cash needed today)</label>
   <div ${d("ur")?"":"hidden"}><label>Why is it urgent?</label><input id="urr" value="${esc(d("urr"))}"></div>
   <label>Remarks (optional)</label><textarea id="rm" rows="2">${esc(d("rm"))}</textarea>
@@ -35,8 +38,9 @@ function newRequest(){
   <h2>My requests</h2>${mine.length?mine.map(card).join(""):'<div class="card mu">You have no requests yet.</div>'}`;
 }
 function bindNew(){
+  $("#att").onchange=e=>{const all=[...e.target.files];if(all.length>3)toast("Only the first 3 files are attached.");S.files=all.slice(0,3);render()};
   $("#nf").onsubmit=async e=>{e.preventDefault();const v=id=>$("#"+id).value;$("#sub").disabled=true;
-    try{S.flash=await submitRequest({date:v("dn"),name:v("n"),dept:v("dp"),amount:v("a"),type:v("et"),other:v("eo"),purpose:v("p"),urgent:$("#ur").checked,why:v("urr"),remarks:v("rm")});S.draft={};render();window.scrollTo(0,0)}
+    try{S.flash=await submitRequest({date:v("dn"),name:v("n"),dept:v("dp"),amount:v("a"),type:v("et"),other:v("eo"),purpose:v("p"),urgent:$("#ur").checked,why:v("urr"),remarks:v("rm"),files:S.files});S.draft={};S.files=[];render();window.scrollTo(0,0)}
     catch(err){$("#ne").textContent=niceError(err);$("#sub").disabled=false}};
 }
 
@@ -105,13 +109,17 @@ function bindLimits(){
 function settings(){
   const s=S.settings,next=(S.counters.voucher||0)+1;
   return`<div class="card"><h2>Expense types</h2><p class="mu">One per line. "Others" is always available.</p><textarea id="ty" rows="8">${esc(d("ty",types().join("\n")))}</textarea><button class="p" id="tys" style="margin-top:8px">Save expense types</button></div>
-  <div class="card"><h2>Voucher</h2><div class="grid"><div><label>Company name</label><input id="vc" value="${esc(d("vc",s.company))}"></div><div><label>Voucher prefix</label><input id="vp" value="${esc(d("vp",s.prefix))}"></div><div><label>Days to liquidate</label><input id="vd" type="number" min="1" value="${esc(d("vd",s.days))}"></div><div><label>Next voucher no.</label><input id="vn" type="number" min="${next}" value="${esc(d("vn",next))}"></div></div><button class="p" id="vs" style="margin-top:10px">Save voucher settings</button></div>`;
+  <div class="card"><h2>Voucher</h2><div class="grid"><div><label>Company name</label><input id="vc" value="${esc(d("vc",s.company))}"></div><div><label>Voucher prefix</label><input id="vp" value="${esc(d("vp",s.prefix))}"></div><div><label>Days to liquidate</label><input id="vd" type="number" min="1" value="${esc(d("vd",s.days))}"></div><div><label>Next voucher no.</label><input id="vn" type="number" min="${next}" value="${esc(d("vn",next))}"></div></div><button class="p" id="vs" style="margin-top:10px">Save voucher settings</button></div>
+  <div class="card"><h2>Company logo</h2><p class="mu">Shown at the top of the app and on printed forms.</p>${s.logo?`<img class="logo" src="${esc(s.logo)}" alt="Current logo"> <button id="lgx">Remove logo</button>`:""}<input type="file" id="lg" accept="image/*" style="margin-top:8px"></div>`;
 }
 function bindSettings(){
+  const logo=v=>save(()=>B.set("settings/voucher",{logo:v},true),v?"Logo saved.":"Logo removed.");
+  $("#lg").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const v=await shrink(f,240,"image/png",150000);await logo(v)}catch(x){toast("That file is not a picture.")}};
+  if($("#lgx"))$("#lgx").onclick=()=>logo("");
   $("#tys").onclick=()=>{const list=[...new Set($("#ty").value.split("\n").map(x=>x.trim()).filter(x=>x&&x.toLowerCase()!=="others"))];save(()=>B.set("settings/expenseTypes",{list}),"Expense types saved.",["ty"])};
   $("#vs").onclick=()=>{const nx=parseInt($("#vn").value),cur=(S.counters.voucher||0)+1;
     if(nx<cur)return toast("The next number cannot be lower than "+cur+".");
-    save(async()=>{await B.set("settings/voucher",{company:$("#vc").value.trim(),prefix:$("#vp").value.replace(/\//g,"-").trim()||"PCV-",days:parseInt($("#vd").value)||5});
+    save(async()=>{await B.set("settings/voucher",{company:$("#vc").value.trim(),prefix:$("#vp").value.replace(/\//g,"-").trim()||"PCV-",days:parseInt($("#vd").value)||5},true);
       if(nx>cur)await B.tx(async t=>{const c=await t.get("settings/counters")||{};t.set("settings/counters",{voucher:Math.max(c.voucher||0,nx-1)},true)})},"Voucher settings saved.",["vc","vp","vd","vn"])};
 }
 
@@ -119,9 +127,17 @@ function users(){
   const rows=[...S.signups].sort((a,b)=>(a.name||"").localeCompare(b.name||"")).map(u=>{
     const ro=S.roles[u.id]||{},old=!ro.role&&S.legacy[dkey(u.name)],me=u.id===S.me.uid;
     return`<tr><td>${esc(u.name)}${me?" (you)":""}</td><td>${esc(u.email)}</td><td>${me?"Admin":`<select data-u="${esc(u.id)}" data-k="role" aria-label="Role">${opts([["pending","Pending"],...Object.entries(ROLES)],ro.role||"pending")}</select>`}</td><td>${me?"":`<select data-u="${esc(u.id)}" data-k="dept" aria-label="Department">${opts([["","—"],...depts()],ro.dept||"")}</select>`}</td><td>${old?`<button data-old="${esc(u.id)}">Confirm old role: ${esc(old.role)}</button>`:""}</td></tr>`});
-  return`<div class="card"><h2>People</h2><p class="mu">Create the account in Firebase Authentication. After the person signs in once and enters a name, they appear here. Check the <b>email</b> before giving a role.</p></div>`+table(["Name","Email","Role","Department",""],rows,"No users yet.");
+  return`<div class="card"><h2>Add a staff member</h2><div class="grid"><div><label>Full name</label><input id="un" maxlength="80" value="${esc(d("un"))}"></div><div><label>Email</label><input id="ue" type="email" value="${esc(d("ue"))}"></div><div><label>Role</label><select id="ur2">${opts(Object.entries(ROLES),d("ur2","requester"))}</select></div><div><label>Department</label><select id="ud">${opts(depts(),d("ud",depts()[0]))}</select></div></div><button class="p" id="uadd" style="margin-top:10px">Create account</button><p class="mu">They get an email with a link to set their own password. Ask them to check Spam too.</p></div>
+  <div class="card"><h2>People</h2><p class="mu">To remove someone's access, set their role to Pending.</p></div>`+table(["Name","Email","Role","Department",""],rows,"No users yet.");
 }
 function bindUsers(){
+  $("#uadd").onclick=async()=>{const name=$("#un").value.trim(),email=$("#ue").value.trim(),role=$("#ur2").value,dept=$("#ud").value,b=$("#uadd");
+    if(!name||!email)return toast("Enter the name and email.");b.disabled=true;
+    try{const id=await B.createUser(email);await B.set("signups/"+id,{name,email:email.toLowerCase(),joinedAt:Date.now()});await B.set("roles/"+id,{role,dept});
+      ["un","ue","ur2","ud"].forEach(k=>delete S.draft[k]);
+      try{await B.resetPassword(email);toast("Account created. A password link was emailed to "+email+".")}catch(e){toast("Account created, but the email failed. Ask them to press Forgot password.")}
+      render()}
+    catch(e){b.disabled=false;toast(e.code==="auth/email-already-in-use"?"That email already has an account. Ask them to sign in; they will appear in the list.":e.code==="auth/invalid-email"?"That email does not look right.":niceError(e))}};
   document.querySelectorAll("select[data-u]").forEach(el=>el.onchange=()=>{const id=el.dataset.u,n={role:"pending",dept:"",...S.roles[id]};n[el.dataset.k]=el.value;if(n.role!=="pending"&&!n.dept)n.dept=depts()[0];el.blur();save(()=>B.set("roles/"+id,{role:n.role,dept:n.dept}),"Saved.")});
   document.querySelectorAll("[data-old]").forEach(b=>b.onclick=()=>{const u=S.signups.find(x=>x.id===b.dataset.old),o=S.legacy[dkey(u.name)];
     if(confirm("Give "+u.email+" the role "+o.role+" ("+o.dept+")?"))save(()=>B.set("roles/"+u.id,{role:o.role,dept:o.dept||depts()[0]}),"Role saved.")});
@@ -130,33 +146,33 @@ function bindUsers(){
 function guide(){
   const box=(t,l)=>`<div class="card"><h2>${t}</h2><ol>${l.map(x=>`<li>${x}</li>`).join("")}</ol></div>`;
   return box("Requesting cash",["Open <b>New request</b>, fill it in and submit.","Your supervisor approves it, then Accounting releases the cash. Nobody can approve or verify their own request.","Keep every receipt and take a photo of each.","Before the due date, open <b>Home</b> and press <b>Liquidate</b>. Write what happened to the cash and list the expenses.","Bring the printed voucher, form and receipts to Accounting. Return any extra cash.","You cannot request again until your last cash is closed."])+
-    (isSup()||isAcc()?box("Supervisors",["<b>Home</b> shows requests waiting for your approval.","Under <b>Limits</b>, set which requests are approved automatically."]):"")+
+    (isSup()||isAcc()?box("Supervisors",["<b>Home</b> shows requests waiting for your approval.","Under <b>Limits</b>, set which requests are approved automatically.","<b>Dashboard</b> shows where the money went."]):"")+
     (isAcc()?box("Accounting",["<b>Home</b> shows cash to release, liquidations to check and overdue items.","Add the opening balance under <b>Fund</b> before the first release.","Check each liquidation, then record and close it, or return it for revision.","Count the cash regularly under <b>Fund</b>."]):"");
 }
 
 export function render(){
   const me=S.me;if(!me||!me.ready)return;
   const n=tasks().length,tabs=[["tasks","Home"+(n?" ("+n+")":"")],["new","New request"],["all","All requests"]];
-  if(isSup()||isAcc())tabs.push(["rep","Reports"],["audit","Audit log"]);
+  if(isSup()||isAcc())tabs.push(["dash","Dashboard"],["rep","Reports"],["audit","Audit log"]);
   if(isAcc())tabs.push(["fund","Fund"],["settings","Settings"]);
   if(isSup()||isAdmin())tabs.push(["limits","Limits"]);
   if(isAdmin())tabs.push(["users","Users"]);
   tabs.push(["guide","Guide"]);
   if(!tabs.some(t=>t[0]===S.tab))S.tab="tasks";
-  const V={tasks:home,new:newRequest,all,rep:reports,audit:auditView,fund,limits,settings,users,guide};
+  const V={tasks:home,new:newRequest,all,dash:dashboard,rep:reports,audit:auditView,fund,limits,settings,users,guide};
   const focus=document.activeElement&&$("#app").contains(document.activeElement)?document.activeElement:null,fid=focus&&focus.id,pos=focus&&focus.selectionStart;
-  $("#app").innerHTML=`<header><div><h1>Petty Cash System</h1><div class="mu">${esc(me.name)} · ${me.admin?"Admin":ROLES[me.role]}${me.dept&&!me.admin?" · "+esc(me.dept):""}</div></div><button id="out">Sign out</button></header>
+  $("#app").innerHTML=`<header><div class="row">${String(S.settings.logo||"").startsWith("data:image/")?`<img class="logo" src="${esc(S.settings.logo)}" alt="Company logo">`:""}<div><h1>${esc(S.settings.company||"Petty Cash System")}</h1><div class="mu">${esc(me.name)} · ${me.admin?"Admin":ROLES[me.role]}${me.dept&&!me.admin?" · "+esc(me.dept):""}</div></div></div><button id="out">Sign out</button></header>
   <nav class="tabs">${tabs.map(([k,l])=>`<button data-t="${k}" class="${S.tab===k?"on":""}">${l}</button>`).join("")}</nav>${V[S.tab]()}`;
   document.title=(n?"("+n+") ":"")+"Petty Cash System";
   for(const [k,v] of Object.entries(S.draft)){const el=document.querySelector('#app #'+k);if(el){if(el.type==="checkbox")el.checked=v;else if(!el.readOnly&&!el.disabled)el.value=v}}
   $("#out").onclick=()=>B.logout();
-  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.draft={};S.flash="";render()});
+  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.draft={};S.files=[];S.flash="";render()});
   document.querySelectorAll("#app [data-a]").forEach(b=>b.onclick=()=>act(b.dataset.a,b.dataset.i));
   document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
   if($("#notify"))$("#notify").onclick=async()=>{await Notification.requestPermission();render()};
   /* remember what was typed, so live updates do not wipe the form */
-  document.querySelectorAll("#app input[id],#app textarea[id],#app select[id]").forEach(el=>{const keep=()=>{S.draft[el.id]=el.type==="checkbox"?el.checked:el.value};el.addEventListener("input",keep);el.addEventListener("change",()=>{keep();if(el.id==="et"||el.id==="ur")render()})});
+  document.querySelectorAll("#app input[id]:not([type=file]),#app textarea[id],#app select[id]").forEach(el=>{const keep=()=>{S.draft[el.id]=el.type==="checkbox"?el.checked:el.value};el.addEventListener("input",keep);el.addEventListener("change",()=>{keep();if(el.id==="et"||el.id==="ur")render()})});
   if($("#q"))$("#q").addEventListener("input",()=>render());
-  if(S.tab==="new")bindNew();if(S.tab==="rep"||S.tab==="audit")bindMonth();if(S.tab==="fund")bindFund();if(S.tab==="limits")bindLimits();if(S.tab==="settings")bindSettings();if(S.tab==="users")bindUsers();
+  if(S.tab==="new")bindNew();if(["dash","rep","audit"].includes(S.tab))bindMonth();if(S.tab==="fund")bindFund();if(S.tab==="limits")bindLimits();if(S.tab==="settings")bindSettings();if(S.tab==="users")bindUsers();
   if(fid&&$("#"+fid)){$("#"+fid).focus();try{$("#"+fid).setSelectionRange(pos,pos)}catch(e){}}
 }

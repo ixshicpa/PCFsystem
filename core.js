@@ -1,7 +1,7 @@
 /* Shared state, formatting and rules of the workflow. */
 import * as B from "./firebase.js";
 
-export const S={me:null,reqs:[],fund:[],aa:{},used:{},settings:{company:"",prefix:"PCV-",days:5},types:null,counters:{},signups:[],roles:{},legacy:{},tab:"tasks",draft:{},month:"",all:false,filter:"all",limitDept:"",flash:""};
+export const S={me:null,reqs:[],fund:[],aa:{},used:{},settings:{company:"",prefix:"PCV-",days:5},types:null,counters:{},signups:[],roles:{},legacy:{},tab:"tasks",draft:{},month:"",all:false,filter:"all",limitDept:"",flash:"",files:[]};
 export const DEPTS=["Accounting Department","Operations Department","Sales Department","Admin Department","HR Department","IT Department","Others"];
 export const DEFAULT_TYPES=["Gas & Oil","Repair & Maintenance","Office Supplies","Meals & Representation","Transportation"];
 
