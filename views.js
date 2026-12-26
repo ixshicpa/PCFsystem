@@ -150,23 +150,39 @@ function guide(){
     (isAcc()?box("Accounting",["<b>Home</b> shows cash to release, liquidations to check and overdue items.","Add the opening balance under <b>Fund</b> before the first release.","Check each liquidation, then record and close it, or return it for revision.","Count the cash regularly under <b>Fund</b>."]):"");
 }
 
+/* Main sections and their subsections. A group with only one page shows as a single link. */
+function menu(){
+  const staff=isSup()||isAcc();
+  return[
+    ["Home",[["tasks","Home"]]],
+    ["Requests",[["new","New request"],["all","All requests"]]],
+    ["Reports",staff?[["dash","Dashboard"],["rep","Monthly report"],["audit","Audit log"]]:[]],
+    ["Petty cash fund",isAcc()?[["fund","Petty cash fund"]]:[]],
+    ["Administration",[...(isAdmin()?[["users","Users"]]:[]),...(isSup()||isAdmin()?[["limits","Approval limits"]]:[]),...(isAcc()?[["settings","Settings"]]:[])]],
+    ["Help",[["guide","Guide"]]]
+  ].filter(g=>g[1].length);
+}
+
 export function render(){
   const me=S.me;if(!me||!me.ready)return;
-  const n=tasks().length,tabs=[["tasks","Home"+(n?" ("+n+")":"")],["new","New request"],["all","All requests"]];
-  if(isSup()||isAcc())tabs.push(["dash","Dashboard"],["rep","Reports"],["audit","Audit log"]);
-  if(isAcc())tabs.push(["fund","Fund"],["settings","Settings"]);
-  if(isSup()||isAdmin())tabs.push(["limits","Limits"]);
-  if(isAdmin())tabs.push(["users","Users"]);
-  tabs.push(["guide","Guide"]);
-  if(!tabs.some(t=>t[0]===S.tab))S.tab="tasks";
+  const n=tasks().length,groups=menu(),pages=groups.flatMap(g=>g[1].map(p=>[...p,g[0]]));
+  if(!pages.some(p=>p[0]===S.tab))S.tab="tasks";
+  const [,title,group]=pages.find(p=>p[0]===S.tab);
+  if(S.shown!==S.tab){S.shown=S.tab;S.group=group} /* open the section of the page being viewed */
   const V={tasks:home,new:newRequest,all,dash:dashboard,rep:reports,audit:auditView,fund,limits,settings,users,guide};
   const focus=document.activeElement&&$("#app").contains(document.activeElement)?document.activeElement:null,fid=focus&&focus.id,pos=focus&&focus.selectionStart;
-  $("#app").innerHTML=`<header><div class="row">${String(S.settings.logo||"").startsWith("data:image/")?`<img class="logo" src="${esc(S.settings.logo)}" alt="Company logo">`:""}<div><h1>${esc(S.settings.company||"Petty Cash System")}</h1><div class="mu">${esc(me.name)} · ${me.admin?"Admin":ROLES[me.role]}${me.dept&&!me.admin?" · "+esc(me.dept):""}</div></div></div><button id="out">Sign out</button></header>
-  <nav class="tabs">${tabs.map(([k,l])=>`<button data-t="${k}" class="${S.tab===k?"on":""}">${l}</button>`).join("")}</nav>${V[S.tab]()}`;
+  const link=([k,l],cls="")=>`<button data-t="${k}" class="${cls}${S.tab===k?" on":""}"><span>${l}</span>${k==="tasks"&&n?`<span class="count">${n}</span>`:""}</button>`;
+  const nav=groups.map(([name,list])=>list.length===1?link(list[0]):`<button class="group${name===group?" has":""}" data-g="${name}" aria-expanded="${S.group===name}"><span>${name}</span><span class="chev">${S.group===name?"▲":"▼"}</span></button>${S.group===name?list.map(p=>link(p,"sub")).join(""):""}`).join("");
+  const company=esc(S.settings.company||"Petty Cash System"),logo=String(S.settings.logo||"").startsWith("data:image/")?`<img class="logo" src="${esc(S.settings.logo)}" alt="Company logo">`:"";
+  $("#app").innerHTML=`<div class="shell${S.menuOpen?" open":""}"><aside class="side"><div class="brand">${logo}${company}</div><nav aria-label="Main">${nav}</nav>
+    <div class="who"><b>${esc(me.name)}</b>${me.admin?"Admin":ROLES[me.role]}${me.dept&&!me.admin?" · "+esc(me.dept):""}<button id="out">Sign out</button></div></aside>
+    <div class="shade"></div><div class="main"><div class="top"><button class="menu" id="menu" aria-label="Open menu">☰</button><div>${group!==title&&pages.filter(p=>p[2]===group).length>1?`<div class="crumb">${group}</div>`:""}<h1>${title}</h1></div></div><div class="content">${V[S.tab]()}</div></div></div>`;
   document.title=(n?"("+n+") ":"")+"Petty Cash System";
   for(const [k,v] of Object.entries(S.draft)){const el=document.querySelector('#app #'+k);if(el){if(el.type==="checkbox")el.checked=v;else if(!el.readOnly&&!el.disabled)el.value=v}}
   $("#out").onclick=()=>B.logout();
-  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.draft={};S.files=[];S.flash="";render()});
+  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.draft={};S.files=[];S.flash="";S.menuOpen=false;render();window.scrollTo(0,0)});
+  document.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{S.group=S.group===b.dataset.g?"":b.dataset.g;render()});
+  $("#menu").onclick=()=>{S.menuOpen=true;render()};$(".shade").onclick=()=>{S.menuOpen=false;render()};
   document.querySelectorAll("#app [data-a]").forEach(b=>b.onclick=()=>act(b.dataset.a,b.dataset.i));
   document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
   if($("#notify"))$("#notify").onclick=async()=>{await Notification.requestPermission();render()};

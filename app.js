@@ -54,7 +54,7 @@ async function start(user,name){
 }
 
 B.onUser(async user=>{
-  stop(profileSubs);stop(dataSubs);Object.assign(S,{me:null,reqs:[],fund:[],signups:[],roles:{},legacy:{},draft:{},flash:"",tab:"tasks"});
+  stop(profileSubs);stop(dataSubs);Object.assign(S,{me:null,reqs:[],fund:[],signups:[],roles:{},legacy:{},draft:{},flash:"",tab:"tasks",group:"",shown:"",menuOpen:false});
   if($("#dlg").open)$("#dlg").close();document.getElementById("pv")?.remove();
   if(!user)return loginScreen();
   try{const s=await B.get("signups/"+user.uid);if(!s||!s.name)return nameScreen(user);start(user,s.name)}catch(e){failed(e)}
